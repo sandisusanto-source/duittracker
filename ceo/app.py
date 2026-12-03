@@ -26,6 +26,7 @@ from db import init_db, query, execute
 from importer import import_file
 import tiktok_importer
 import accurate_importer
+import connectors
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
@@ -168,6 +169,52 @@ def api_set_target():
         (month, float(target)),
     )
     return jsonify({"ok": True})
+
+
+# ──────────────────────── Integrasi API (menu Pengaturan) ────────────────────────
+@app.route("/api/settings")
+def api_settings():
+    """Daftar penyedia + status kredensial (nilai rahasia selalu dimask)."""
+    return jsonify({"providers": connectors.status(), "logs": connectors.recent_logs(10)})
+
+
+@app.route("/api/settings/<provider>", methods=["POST"])
+def api_save_settings(provider):
+    """Simpan kredensial satu penyedia. Kirim {"values": {"app_key": "...", ...}}."""
+    if provider not in connectors.PROVIDERS:
+        return jsonify({"ok": False, "error": "Provider tak dikenal"}), 404
+    values = (request.json or {}).get("values") or {}
+    allowed = {f["key"] for f in connectors.PROVIDERS[provider]["fields"]}
+    saved = []
+    for key, val in values.items():
+        if key not in allowed:
+            continue
+        connectors.set_cred(provider, key, val)
+        saved.append(key)
+    return jsonify({"ok": True, "saved": saved,
+                    "configured": connectors.is_configured(provider)})
+
+
+@app.route("/api/settings/<provider>/test", methods=["POST"])
+def api_test_connection(provider):
+    if provider not in connectors.PROVIDERS:
+        return jsonify({"ok": False, "error": "Provider tak dikenal"}), 404
+    return jsonify(connectors.test_connection(provider))
+
+
+@app.route("/api/sync", methods=["POST"])
+def api_sync():
+    """Tarik data. Body opsional: {"provider": "tiktok_ads", "days": 7}."""
+    data = request.json or {}
+    days = int(data.get("days") or 7)
+    provider = data.get("provider")
+    results = [connectors.sync(provider, days)] if provider else connectors.sync_all(days)
+    return jsonify({"ok": True, "results": results})
+
+
+@app.route("/api/sync/log")
+def api_sync_log():
+    return jsonify({"logs": connectors.recent_logs(30)})
 
 
 # ──────────────────────── Scheduler + Telegram push ────────────────────────
