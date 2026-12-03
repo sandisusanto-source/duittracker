@@ -105,7 +105,47 @@ CREATE TABLE IF NOT EXISTS daily_brief (
     created_at TEXT NOT NULL
 );
 
+-- ════════════════ INTEGRASI API (kerangka) ════════════════
+
+-- Kredensial API per penyedia. Nilai bisa juga datang dari environment
+-- variable (lebih aman & tahan restart); env selalu menang atas isi tabel ini.
+CREATE TABLE IF NOT EXISTS api_credentials (
+    provider   TEXT NOT NULL,          -- tiktok_shop | tiktok_ads | accurate
+    key        TEXT NOT NULL,          -- app_key, app_secret, access_token, ...
+    value      TEXT,
+    updated_at TEXT,
+    PRIMARY KEY (provider, key)
+);
+
+-- Riwayat sinkronisasi, supaya ketahuan kapan terakhir tarik data & hasilnya
+CREATE TABLE IF NOT EXISTS sync_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider    TEXT NOT NULL,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    status      TEXT NOT NULL,          -- ok | error | skipped
+    message     TEXT,
+    rows        INTEGER DEFAULT 0
+);
+
+-- Biaya iklan per PRODUK (bukan cuma per channel) -> dibutuhkan untuk
+-- menghitung laba bersih & laba per unit tiap SKU.
+CREATE TABLE IF NOT EXISTS ad_spend_product_daily (
+    date               TEXT NOT NULL,
+    channel            TEXT NOT NULL,
+    sku                TEXT NOT NULL,
+    cost               REAL DEFAULT 0,
+    impressions        INTEGER DEFAULT 0,
+    clicks             INTEGER DEFAULT 0,
+    conversions        INTEGER DEFAULT 0,
+    revenue_attributed REAL DEFAULT 0,
+    PRIMARY KEY (date, channel, sku)
+);
+
 -- Indeks untuk query agregasi yang sering dipakai
+CREATE INDEX IF NOT EXISTS idx_adsprod_date  ON ad_spend_product_daily(date);
+CREATE INDEX IF NOT EXISTS idx_adsprod_sku   ON ad_spend_product_daily(sku);
+CREATE INDEX IF NOT EXISTS idx_synclog_prov  ON sync_log(provider);
 CREATE INDEX IF NOT EXISTS idx_sales_date    ON sales_daily(date);
 CREATE INDEX IF NOT EXISTS idx_sales_channel ON sales_daily(channel);
 CREATE INDEX IF NOT EXISTS idx_ads_date      ON ad_spend_daily(date);

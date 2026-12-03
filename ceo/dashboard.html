@@ -187,7 +187,8 @@ const CH_INITIAL = {'Shopee':'S','Tokopedia':'T','TikTok Shop':'TT','Lazada':'L'
 
 const NAV = [
   ['brief','Daily Brief'],['exec','Ringkasan'],['market','Marketplace'],['product','Produk'],
-  ['ads','Iklan'],['inv','Inventory'],['cash','Cashflow'],['alert','Alert'],['blueprint','Blueprint'],
+  ['ads','Iklan'],['inv','Inventory'],['cash','Cashflow'],['alert','Alert'],
+  ['blueprint','Blueprint'],['settings','⚙ Pengaturan'],
 ];
 
 let DATA = null;
@@ -236,9 +237,114 @@ function secHead(eyebrow, title){
 }
 
 function render(){
+  if(tab==='settings'){ renderSettings(); return; }
   const fn = {brief:vBrief, exec:vExec, market:vMarket, product:vProduct, ads:vAds,
     inv:vInv, cash:vCash, alert:vAlert, blueprint:vBlueprint}[tab];
   $('main').innerHTML = '<section>' + fn() + '</section>';
+}
+
+// ───────── ⚙ Pengaturan: integrasi API ─────────
+let SETTINGS = null;
+
+async function renderSettings(){
+  $('main').innerHTML = '<section>'+secHead('Integrasi API','Tarik Data Otomatis')+
+    '<div class="card empty">Memuat pengaturan…</div></section>';
+  try{
+    const r = await fetch('/api/settings');
+    SETTINGS = await r.json();
+  }catch(e){
+    $('main').innerHTML = '<section>'+secHead('Integrasi API','Tarik Data Otomatis')+
+      '<div class="card empty">Gagal memuat pengaturan.</div></section>';
+    return;
+  }
+  const provs = (SETTINGS.providers||[]).map(p=>{
+    const badge = p.configured
+      ? '<span class="chip" style="color:#1f9d4d;background:#E8F7EC">Kredensial lengkap</span>'
+      : '<span class="chip" style="color:#b5740a;background:#FFF4DC">Belum lengkap</span>';
+    const fields = p.fields.map(f=>{
+      const src = f.source==='env'
+        ? '<span class="chip" style="color:#2563eb;background:#e8f0ff;margin-left:6px">dari ENV</span>' : '';
+      const ph = f.filled ? (f.preview||'tersimpan') : (f.required?'wajib diisi':'opsional');
+      const dis = f.source==='env' ? ' disabled' : '';
+      return `<div style="margin-bottom:10px">
+        <label style="display:block;font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px">
+          ${esc(f.label)}${f.required?' *':''}${src}</label>
+        <input id="st_${p.id}_${f.key}" type="${f.secret?'password':'text'}" placeholder="${esc(ph)}"${dis}
+          style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;
+                 font-family:inherit;font-size:13.5px;background:${f.source==='env'?'#f4ecdc':'#fff'}">
+      </div>`;
+    }).join('');
+    const last = p.last_sync;
+    const lastTxt = last
+      ? `<div style="font-size:12px;color:var(--muted);margin-top:10px">Sync terakhir: <b>${esc(last.status)}</b> · ${esc(last.finished_at||'')}<br>${esc(last.message||'')}</div>`
+      : '<div style="font-size:12px;color:var(--muted);margin-top:10px">Belum pernah sync.</div>';
+    return `<div class="card" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+        <div><div style="font-size:15.5px;font-weight:800;color:#101a33">${esc(p.label)}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">${esc(p.fills)}</div></div>
+        ${badge}
+      </div>
+      <div style="font-size:12px;color:#6a5a3a;margin:10px 0 14px">${esc(p.help)}</div>
+      ${fields}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+        <button class="prio-cta" onclick="saveSettings('${p.id}')"
+          style="background:var(--gold);color:#fff;border:none;font-weight:700;font-size:13px;padding:9px 16px;border-radius:999px;cursor:pointer;font-family:inherit">Simpan</button>
+        <button onclick="testConn('${p.id}')"
+          style="background:#fdf2da;color:#9a6a0a;border:1px solid #f0d9a4;font-weight:700;font-size:13px;padding:9px 16px;border-radius:999px;cursor:pointer;font-family:inherit">Tes Koneksi</button>
+        <button onclick="runSync('${p.id}')"
+          style="background:#101a33;color:#fff;border:none;font-weight:700;font-size:13px;padding:9px 16px;border-radius:999px;cursor:pointer;font-family:inherit">Sync Sekarang</button>
+      </div>
+      ${lastTxt}
+    </div>`;
+  }).join('');
+
+  const note = `<div class="card" style="background:#fff6e3;border-color:#f3dca8">
+    <div style="font-size:13px;font-weight:800;color:#101a33;margin-bottom:6px">⚠️ Yang perlu diketahui</div>
+    <div style="font-size:12.5px;color:#6a5a3a;line-height:1.6">
+      • Kredensial yang diisi di sini tersimpan di database. Di Render paket gratis, database bisa ter-reset saat server restart — untuk permanen, isi lewat <b>Environment Variable</b> (nama ENV tertera saat terisi dari ENV).<br>
+      • <b>Penarikan data otomatis belum aktif</b> — menunggu kredensial resmi (approval TikTok/Accurate). Tombol <i>Sync</i> sudah berfungsi & mencatat hasilnya, tapi akan melapor "menunggu kredensial/endpoint".<br>
+      • Sementara itu, data tetap bisa masuk lewat <b>⬆ Upload</b> file export.
+    </div></div>`;
+
+  $('main').innerHTML = '<section>'+secHead('Integrasi API','Tarik Data Otomatis')+provs+note+'</section>';
+}
+
+async function saveSettings(pid){
+  const p=(SETTINGS.providers||[]).find(x=>x.id===pid); if(!p) return;
+  const values={};
+  p.fields.forEach(f=>{
+    const el=$('st_'+pid+'_'+f.key);
+    if(el && !el.disabled && el.value.trim()!=='') values[f.key]=el.value.trim();
+  });
+  if(!Object.keys(values).length){ toast('Tidak ada isian baru untuk disimpan.'); return; }
+  try{
+    const r=await fetch('/api/settings/'+pid,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({values})});
+    const d=await r.json();
+    toast(d.ok? ('Tersimpan ('+d.saved.length+' isian)'+(d.configured?' — kredensial lengkap':'')) : 'Gagal menyimpan');
+    renderSettings();
+  }catch(e){ toast('Gagal menyimpan'); }
+}
+
+async function testConn(pid){
+  toast('Menguji koneksi…');
+  try{
+    const r=await fetch('/api/settings/'+pid+'/test',{method:'POST'});
+    const d=await r.json();
+    alert((d.ok?'✅ ':'⚠️ ')+d.message);
+  }catch(e){ toast('Tes gagal'); }
+}
+
+async function runSync(pid){
+  toast('Menjalankan sync…');
+  try{
+    const r=await fetch('/api/sync',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({provider:pid,days:7})});
+    const d=await r.json();
+    const res=(d.results||[])[0]||{};
+    alert('Status: '+(res.status||'?')+'\n\n'+(res.message||''));
+    renderSettings();
+  }catch(e){ toast('Sync gagal'); }
 }
 
 // ───────── A · Brief ─────────
